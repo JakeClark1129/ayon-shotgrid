@@ -2801,6 +2801,15 @@ def update_movie_paths(
         payload
     )
 
+    # TERRITORY HACK: mirror the Version as a PublishedFile for legacy
+    # tools. Remove with 'territory_published_files.py'.
+    from territory_published_files import sync_published_file_for_version
+    try:
+        sync_published_file_for_version(sg_session, sg_version_id, payload)
+    except Exception:
+        log.error("Unable to sync the PublishedFile of Version "
+                  f"{sg_version_id}.", exc_info=True)
+
 
 def upload_ay_reviewable_to_sg(
     sg_session: shotgun_api3.Shotgun,
