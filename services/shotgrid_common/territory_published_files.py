@@ -1,22 +1,60 @@
 """TERRITORY HACK: mirror synced Versions as Flow PublishedFiles.
 
 Temporary, studio specific, not meant for upstream. Territory's legacy
-client tools read publish paths from PublishedFile entities, which AYON does
-not create. After the media paths of a Version are synced (the
-'flow.version.mediapath' event sent at the end of every AYON publish), a
-PublishedFile linked to that Version is created, or updated if one exists.
+client tools (e.g. the Nuke QuickTime render script) read publish paths
+from PublishedFile entities, which AYON does not create. After the media
+paths of a Version are synced (the 'flow.version.mediapath' event sent at
+the end of every AYON publish), a PublishedFile linked to that Version is
+created, or updated if one exists.
 
-Fields written: path, sg_publish_path, project, sg_first_frame,
-sg_last_frame, version, code (plus entity and task when known).
+What the legacy render script reads:
+    sg_publish_path   file/link field: 'local_path', else 'url'.
+    code              contains '%' for image sequences (file name).
+    sg_publish_first_frame / sg_publish_last_frame   used when it does.
+    project, version, entity, task   re-queried for slate data.
+    path              file/link field ('local_path').
+
+Fields are written only when they exist on PublishedFile, and file/link
+fields get a link dict while text fields get the plain path.
 
 To remove: delete this module and its call in `utils.update_movie_paths`.
 """
+import os
+import re
+
 from utils import get_logger
 
 log = get_logger(__file__)
 
 # Path preference: frames first, then the movie.
 PATH_FIELDS = ("sg_path_to_frames", "sg_path_to_movie")
+# Path fields of the PublishedFile.
+PUBLISHED_PATH_FIELDS = ("path", "sg_publish_path")
+# PublishedFile frame fields -> Version frame fields.
+FRAME_FIELDS = {
+    "sg_publish_first_frame": "sg_first_frame",
+    "sg_publish_last_frame": "sg_last_frame",
+    "sg_first_frame": "sg_first_frame",
+    "sg_last_frame": "sg_last_frame",
+}
+
+_schema_cache = {}
+
+
+def _get_field_types(sg_session):
+    """PublishedFile field name -> Flow data type (cached per process)."""
+    if "PublishedFile" not in _schema_cache:
+        schema = sg_session.schema_field_read("PublishedFile")
+        _schema_cache["PublishedFile"] = {
+            name: info.get("data_type", {}).get("value")
+            for name, info in schema.items()
+        }
+    return _schema_cache["PublishedFile"]
+
+
+def to_printf(path):
+    """Replace '####' frame tokens by '%04d', as the legacy tools expect."""
+    return re.sub(r"#+", lambda m: f"%0{len(m.group(0))}d", path)
 
 
 def sync_published_file_for_version(sg_session, sg_version_id, media_paths):
@@ -40,7 +78,8 @@ def sync_published_file_for_version(sg_session, sg_version_id, media_paths):
         log.debug(f"No media path for Version {sg_version_id}, "
                   "PublishedFile not created.")
         return None
-    path = path.replace("\\", "/")
+    path = to_printf(path.replace("\\", "/"))
+    file_name = os.path.basename(path)
 
     sg_version = sg_session.find_one(
         "Version",
@@ -52,31 +91,46 @@ def sync_published_file_for_version(sg_session, sg_version_id, media_paths):
         log.warning(f"Flow Version {sg_version_id} not found, "
                     "PublishedFile not created.")
         return None
+    if not sg_version.get("entity"):
+        log.warning(f"Flow Version {sg_version['code']} has no entity link; "
+                    "legacy tools need one on the PublishedFile.")
 
+    field_types = _get_field_types(sg_session)
     version_link = {"type": "Version", "id": sg_version["id"]}
     data = {
-        "code": sg_version["code"],
+        # File name, so image sequences keep their '%04d' token.
+        "code": file_name,
+        "name": sg_version["code"],
         "project": sg_version["project"],
         "version": version_link,
-        "sg_publish_path": path,
-        "sg_first_frame": sg_version.get("sg_first_frame"),
-        "sg_last_frame": sg_version.get("sg_last_frame"),
+        "entity": sg_version.get("entity"),
+        "task": sg_version.get("sg_task"),
     }
-    if sg_version.get("entity"):
-        data["entity"] = sg_version["entity"]
-    if sg_version.get("sg_task"):
-        data["task"] = sg_version["sg_task"]
+    for pf_field, version_field in FRAME_FIELDS.items():
+        data[pf_field] = sg_version.get(version_field)
+    data = {
+        key: value for key, value in data.items()
+        if key in field_types and value is not None
+    }
+    link_fields = [
+        field for field in PUBLISHED_PATH_FIELDS
+        if field_types.get(field) == "url"
+    ]
+    for field in PUBLISHED_PATH_FIELDS:
+        if field in field_types and field not in link_fields:
+            data[field] = path
 
     existing = sg_session.find_one(
         "PublishedFile", [["version", "is", version_link]], ["id"])
 
-    # 'path' is a file/link field: a local file link needs a Flow
-    # LocalStorage matching the path; fall back to a file:// URL.
-    for path_value in (
-        {"local_path": path, "name": sg_version["code"]},
-        {"url": f"file:///{path.lstrip('/')}", "name": sg_version["code"]},
+    # A local file link needs a Flow LocalStorage matching the path; fall
+    # back to a file:// URL.
+    for link in (
+        {"local_path": path, "name": file_name},
+        {"url": f"file:///{path.lstrip('/')}", "name": file_name},
     ):
-        data["path"] = path_value
+        for field in link_fields:
+            data[field] = dict(link)
         try:
             if existing:
                 result = sg_session.update(
@@ -89,11 +143,11 @@ def sync_published_file_for_version(sg_session, sg_version_id, media_paths):
                          f"Version {sg_version['code']}.")
             return result
         except Exception as exc:
-            if "local_path" in path_value:
+            if link_fields and "local_path" in link:
                 log.warning(
                     f"Local file link failed for '{path}' ({exc}); "
                     "retrying as a file:// URL. Add a Flow LocalStorage "
-                    "for this root to get local links.")
+                    "for this root, legacy tools need local paths.")
                 continue
             log.error(f"Unable to create PublishedFile for Version "
                       f"{sg_version['code']}: {exc}")
