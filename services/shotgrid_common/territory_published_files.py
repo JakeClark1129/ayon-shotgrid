@@ -14,6 +14,8 @@ What the legacy render script reads:
     project, version, entity, task   re-queried for slate data.
     path              file/link field ('local_path').
 
+The Version's 'sg_primary_published_file' is then set to the PublishedFile.
+
 Fields are written only when they exist on PublishedFile, and file/link
 fields get a link dict while text fields get the plain path.
 
@@ -30,6 +32,8 @@ log = get_logger(__file__)
 PATH_FIELDS = ("sg_path_to_frames", "sg_path_to_movie")
 # Path fields of the PublishedFile.
 PUBLISHED_PATH_FIELDS = ("path", "sg_publish_path")
+# Version field pointing at its PublishedFile.
+PRIMARY_FIELD = "sg_primary_published_file"
 # PublishedFile frame fields -> Version frame fields.
 FRAME_FIELDS = {
     "sg_publish_first_frame": "sg_first_frame",
@@ -85,7 +89,7 @@ def sync_published_file_for_version(sg_session, sg_version_id, media_paths):
         "Version",
         [["id", "is", int(sg_version_id)]],
         ["code", "project", "entity", "sg_task",
-         "sg_first_frame", "sg_last_frame"],
+         "sg_first_frame", "sg_last_frame", PRIMARY_FIELD],
     )
     if not sg_version:
         log.warning(f"Flow Version {sg_version_id} not found, "
@@ -141,7 +145,6 @@ def sync_published_file_for_version(sg_session, sg_version_id, media_paths):
                 result = sg_session.create("PublishedFile", data)
                 log.info(f"Created PublishedFile {result['id']} for "
                          f"Version {sg_version['code']}.")
-            return result
         except Exception as exc:
             if link_fields and "local_path" in link:
                 log.warning(
@@ -152,4 +155,25 @@ def sync_published_file_for_version(sg_session, sg_version_id, media_paths):
             log.error(f"Unable to create PublishedFile for Version "
                       f"{sg_version['code']}: {exc}")
             return None
+        set_primary_published_file(sg_session, sg_version, result)
+        return result
     return None
+
+
+def set_primary_published_file(sg_session, sg_version, published_file):
+    """Point the Version's 'sg_primary_published_file' at the PublishedFile.
+
+    Skipped when it already does; a failure (e.g. the field is missing) is
+    logged and does not undo the PublishedFile.
+    """
+    link = {"type": "PublishedFile", "id": published_file["id"]}
+    current = sg_version.get(PRIMARY_FIELD)
+    if current and current.get("id") == link["id"]:
+        return
+    try:
+        sg_session.update("Version", sg_version["id"], {PRIMARY_FIELD: link})
+        log.info(f"Set {PRIMARY_FIELD} of Version {sg_version['code']} to "
+                 f"PublishedFile {link['id']}.")
+    except Exception as exc:
+        log.error(f"Unable to set {PRIMARY_FIELD} of Version "
+                  f"{sg_version['code']}: {exc}")

@@ -17,6 +17,8 @@ class FakeShotgrid:
         self.local_storage_ok = local_storage_ok
         self.schema = schema or SCHEMA
         self.published = {}
+        self.version_updates = []
+        self.version_field_ok = True
 
     def schema_field_read(self, entity_type):
         return {name: {"data_type": {"value": data_type}}
@@ -29,7 +31,8 @@ class FakeShotgrid:
                     "project": {"type": "Project", "id": 9779},
                     "entity": {"type": "Shot", "id": 31246},
                     "sg_task": {"type": "Task", "id": 112763},
-                    "sg_first_frame": 1001, "sg_last_frame": 1021}
+                    "sg_first_frame": 1001, "sg_last_frame": 1021,
+                    "sg_primary_published_file": self.primary}
         for pf_id, data in self.published.items():
             if data["version"] == filters[0][2]:
                 return {"type": "PublishedFile", "id": pf_id}
@@ -50,7 +53,16 @@ class FakeShotgrid:
         self.published[pf_id] = dict(data)
         return {"type": entity_type, "id": pf_id}
 
+    primary = None
+
     def update(self, entity_type, entity_id, data):
+        if entity_type == "Version":
+            if not self.version_field_ok:
+                raise RuntimeError("Version.sg_primary_published_file "
+                                   "doesn't exist")
+            self.version_updates.append(data)
+            self.primary = data["sg_primary_published_file"]
+            return {"type": entity_type, "id": entity_id}
         self._check(data)
         self.published[entity_id].update(data)
         return {"type": entity_type, "id": entity_id}
@@ -116,3 +128,21 @@ def test_no_paths_no_published_file():
     sg = FakeShotgrid()
     assert tpf.sync_published_file_for_version(sg, 55, {}) is None
     assert not sg.published
+
+
+def test_sets_primary_published_file_once():
+    sg = FakeShotgrid()
+    tpf.sync_published_file_for_version(sg, 55, PATHS)
+    assert sg.version_updates == [
+        {"sg_primary_published_file": {"type": "PublishedFile", "id": 1}}]
+    # Already linked: no second Version update.
+    tpf.sync_published_file_for_version(sg, 55, PATHS)
+    assert len(sg.version_updates) == 1
+
+
+def test_primary_field_failure_keeps_published_file():
+    sg = FakeShotgrid()
+    sg.version_field_ok = False
+    result = tpf.sync_published_file_for_version(sg, 55, PATHS)
+    assert result == {"type": "PublishedFile", "id": 1}
+    assert len(sg.published) == 1
