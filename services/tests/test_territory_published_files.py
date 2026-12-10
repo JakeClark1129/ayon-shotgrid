@@ -171,7 +171,8 @@ def test_other_task_types_are_graphics():
     sg = FakeShotgrid()
     tpf.sync_published_file_for_version(sg, 55, PATHS, "ScreenGraphics")
     data = sg.published[1]
-    assert data["sg_step_output"] == "graphics"
+    # Each field has its own value for the category.
+    assert data["sg_step_output"] == "graphic"
     assert data["sg_publish_type"] == "Graphics"
 
 

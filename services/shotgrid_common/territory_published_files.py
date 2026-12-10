@@ -11,8 +11,8 @@ What the legacy render script reads:
     sg_publish_path   file/link field: 'local_path', else 'url'.
     code              contains '%' for image sequences (file name).
     sg_publish_first_frame / sg_publish_last_frame   used when it does.
-    sg_step_output, sg_publish_type   'comp' or 'graphics', from the
-                      AYON task type.
+    sg_step_output, sg_publish_type   from the AYON task type: 'comp', or
+                      'graphic' / 'graphics' for any other task type.
     project, version, entity, task   re-queried for slate data.
     path              file/link field ('local_path').
 
@@ -36,9 +36,13 @@ PATH_FIELDS = ("sg_path_to_frames", "sg_path_to_movie")
 PUBLISHED_PATH_FIELDS = ("path", "sg_publish_path")
 # Version field pointing at its PublishedFile.
 PRIMARY_FIELD = "sg_primary_published_file"
-# PublishedFile fields filled with the task category below. The value is
-# matched to the field type (text, list value or linked entity by code/name).
-TASK_CATEGORY_FIELDS = ("sg_step_output", "sg_publish_type")
+# PublishedFile field -> {task category: value}. The value is matched to
+# the field type (text, list value or linked entity by code/name); the two
+# fields link to different entities, named 'graphic' and 'graphics'.
+TASK_CATEGORY_FIELDS = {
+    "sg_step_output": {"comp": "comp", "graphics": "graphic"},
+    "sg_publish_type": {"comp": "comp", "graphics": "graphics"},
+}
 # AYON task type (lowercase) -> task category; any other task type, or no
 # task, is DEFAULT_TASK_CATEGORY.
 TASK_CATEGORY_BY_TASK_TYPE = {
@@ -135,10 +139,11 @@ def sync_published_file_for_version(
     for pf_field, version_field in FRAME_FIELDS.items():
         data[pf_field] = sg_version.get(version_field)
     task_category = get_task_category(task_type)
-    for pf_field in TASK_CATEGORY_FIELDS:
+    for pf_field, values in TASK_CATEGORY_FIELDS.items():
         if pf_field in field_types:
             data[pf_field] = get_sg_field_value_for_text(
-                sg_session, "PublishedFile", pf_field, task_category)
+                sg_session, "PublishedFile", pf_field,
+                values.get(task_category, task_category))
     data = {
         key: value for key, value in data.items()
         if key in field_types and value is not None
