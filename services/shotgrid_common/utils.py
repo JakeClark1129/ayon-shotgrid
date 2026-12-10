@@ -2795,9 +2795,10 @@ def update_movie_paths(
             return
         raise ValueError(f"Version '{ay_version_id} not yet synched to SG.")
 
+    # The AYON attribute is a string, Flow requires an integer id.
     sg_session.update(
         sg_version_type,
-        sg_version_id,
+        int(sg_version_id),
         payload
     )
 

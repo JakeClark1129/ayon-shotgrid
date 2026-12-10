@@ -551,6 +551,20 @@ def test_skipped_versions_do_not_error_on_reviewable_or_paths():
         utils.update_movie_paths(sg, hub, {"versionId": "v1"})
 
 
+def test_media_paths_use_integer_flow_id():
+    import mock
+
+    version = _Version(["render", "review"], "render", sg_id="364578")
+    hub = mock.Mock(project_name="P")
+    hub.get_version_by_id.return_value = version
+    sg = mock.Mock()
+
+    utils.update_movie_paths(
+        sg, hub, {"versionId": "v1", "sg_path_to_movie": "X:/a.mov"})
+    sg.update.assert_called_once_with(
+        "Version", 364578, {"sg_path_to_movie": "X:/a.mov"})
+
+
 def test_project_attributes_respect_scope():
     from ayon_shotgrid_hub.match_shotgrid_hierarchy_in_ayon import (
         _sync_project_attributes,
