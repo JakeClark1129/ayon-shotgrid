@@ -12,7 +12,8 @@ What the legacy render script reads:
     code              contains '%' for image sequences (file name).
     sg_publish_first_frame / sg_publish_last_frame   used when it does.
     sg_step_output, sg_publish_type   from the AYON task type: 'comp', or
-                      'graphic' / 'graphics' for any other task type.
+                      'graphic' / 'graphics' for any other task type. Also
+                      written on the Version.
     project, version, entity, task   re-queried for slate data.
     path              file/link field ('local_path').
 
@@ -61,15 +62,15 @@ FRAME_FIELDS = {
 _schema_cache = {}
 
 
-def _get_field_types(sg_session):
-    """PublishedFile field name -> Flow data type (cached per process)."""
-    if "PublishedFile" not in _schema_cache:
-        schema = sg_session.schema_field_read("PublishedFile")
-        _schema_cache["PublishedFile"] = {
+def _get_field_types(sg_session, entity_type="PublishedFile"):
+    """Field name -> Flow data type of an entity type (cached per process)."""
+    if entity_type not in _schema_cache:
+        schema = sg_session.schema_field_read(entity_type)
+        _schema_cache[entity_type] = {
             name: info.get("data_type", {}).get("value")
             for name, info in schema.items()
         }
-    return _schema_cache["PublishedFile"]
+    return _schema_cache[entity_type]
 
 
 def to_printf(path):
@@ -81,6 +82,25 @@ def get_task_category(task_type):
     """'comp' for Comp task types, 'graphics' for everything else."""
     return TASK_CATEGORY_BY_TASK_TYPE.get(
         (task_type or "").strip().lower(), DEFAULT_TASK_CATEGORY)
+
+
+def get_task_category_values(sg_session, entity_type, task_category):
+    """{field: value} of `TASK_CATEGORY_FIELDS` existing on `entity_type`.
+
+    Fields whose value cannot be stored (e.g. no linked entity with that
+    name) are left out, with a warning.
+    """
+    field_types = _get_field_types(sg_session, entity_type)
+    data = {}
+    for field, values in TASK_CATEGORY_FIELDS.items():
+        if field not in field_types:
+            continue
+        value = get_sg_field_value_for_text(
+            sg_session, entity_type, field,
+            values.get(task_category, task_category))
+        if value is not None:
+            data[field] = value
+    return data
 
 
 def sync_published_file_for_version(
@@ -139,11 +159,8 @@ def sync_published_file_for_version(
     for pf_field, version_field in FRAME_FIELDS.items():
         data[pf_field] = sg_version.get(version_field)
     task_category = get_task_category(task_type)
-    for pf_field, values in TASK_CATEGORY_FIELDS.items():
-        if pf_field in field_types:
-            data[pf_field] = get_sg_field_value_for_text(
-                sg_session, "PublishedFile", pf_field,
-                values.get(task_category, task_category))
+    data.update(get_task_category_values(
+        sg_session, "PublishedFile", task_category))
     data = {
         key: value for key, value in data.items()
         if key in field_types and value is not None
@@ -188,8 +205,26 @@ def sync_published_file_for_version(
                       f"{sg_version['code']}: {exc}")
             return None
         set_primary_published_file(sg_session, sg_version, result)
+        set_version_task_category(sg_session, sg_version, task_category)
         return result
     return None
+
+
+def set_version_task_category(sg_session, sg_version, task_category):
+    """Write the task category fields on the Version too.
+
+    A failure is logged and does not undo the PublishedFile.
+    """
+    try:
+        data = get_task_category_values(sg_session, "Version", task_category)
+        if not data:
+            return
+        sg_session.update("Version", sg_version["id"], data)
+        log.info(f"Set {sorted(data)} of Version {sg_version['code']} "
+                 f"for task category '{task_category}'.")
+    except Exception as exc:
+        log.error(f"Unable to set the task category fields of Version "
+                  f"{sg_version['code']}: {exc}")
 
 
 def set_primary_published_file(sg_session, sg_version, published_file):

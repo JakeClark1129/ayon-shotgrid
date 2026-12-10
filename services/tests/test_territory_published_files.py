@@ -71,7 +71,7 @@ class FakeShotgrid:
                 raise RuntimeError("Version.sg_primary_published_file "
                                    "doesn't exist")
             self.version_updates.append(data)
-            self.primary = data["sg_primary_published_file"]
+            self.primary = data.get("sg_primary_published_file", self.primary)
             return {"type": entity_type, "id": entity_id}
         self._check(data)
         self.published[entity_id].update(data)
@@ -143,11 +143,14 @@ def test_no_paths_no_published_file():
 def test_sets_primary_published_file_once():
     sg = FakeShotgrid()
     tpf.sync_published_file_for_version(sg, 55, PATHS)
-    assert sg.version_updates == [
+    primary = [u for u in sg.version_updates
+               if "sg_primary_published_file" in u]
+    assert primary == [
         {"sg_primary_published_file": {"type": "PublishedFile", "id": 1}}]
-    # Already linked: no second Version update.
+    # Already linked: no second primary update.
     tpf.sync_published_file_for_version(sg, 55, PATHS)
-    assert len(sg.version_updates) == 1
+    assert len([u for u in sg.version_updates
+                if "sg_primary_published_file" in u]) == 1
 
 
 def test_primary_field_failure_keeps_published_file():
@@ -181,3 +184,14 @@ def test_get_task_category():
     assert tpf.get_task_category(" Compositing ") == "comp"
     assert tpf.get_task_category("Graphics") == "graphics"
     assert tpf.get_task_category(None) == "graphics"
+
+
+def test_version_gets_task_category_fields():
+    sg = FakeShotgrid()
+    tpf.sync_published_file_for_version(sg, 55, PATHS, "ScreenGraphics")
+    assert {"sg_step_output": "graphic", "sg_publish_type": "Graphics"} \
+        in sg.version_updates
+    sg.version_updates.clear()
+    tpf.sync_published_file_for_version(sg, 55, PATHS, "Comp")
+    assert sg.version_updates == [
+        {"sg_step_output": "comp", "sg_publish_type": "Comp"}]
