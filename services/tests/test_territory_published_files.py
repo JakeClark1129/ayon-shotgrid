@@ -11,7 +11,7 @@ SCHEMA = {
     "sg_first_frame": "number", "sg_last_frame": "number",
     "sg_step_output": "text", "sg_publish_type": "list",
 }
-PUBLISH_TYPES = ["Render", "Plate", "Comp"]
+PUBLISH_TYPES = ["Comp", "Graphics"]
 
 
 class FakeShotgrid:
@@ -158,29 +158,25 @@ def test_primary_field_failure_keeps_published_file():
     assert len(sg.published) == 1
 
 
-def test_product_type_fields():
+def test_task_category_fields():
     sg = FakeShotgrid()
-    tpf.sync_published_file_for_version(
-        sg, 55, PATHS, {"productType": "render", "productName": "renderMain"})
+    tpf.sync_published_file_for_version(sg, 55, PATHS, "Comp")
     data = sg.published[1]
-    assert data["sg_step_output"] == "render"
+    assert data["sg_step_output"] == "comp"
     # List field: the valid value matching case-insensitively.
-    assert data["sg_publish_type"] == "Render"
+    assert data["sg_publish_type"] == "Comp"
 
 
-def test_product_type_not_a_valid_list_value_is_skipped():
+def test_other_task_types_are_graphics():
     sg = FakeShotgrid()
-    tpf.sync_published_file_for_version(
-        sg, 55, PATHS, {"productType": "workfile"})
+    tpf.sync_published_file_for_version(sg, 55, PATHS, "ScreenGraphics")
     data = sg.published[1]
-    assert data["sg_step_output"] == "workfile"
-    assert "sg_publish_type" not in data
+    assert data["sg_step_output"] == "graphics"
+    assert data["sg_publish_type"] == "Graphics"
 
 
-def test_get_product_values():
-    product = type("P", (), {"product_type": "render",
-                             "product_base_type": None, "name": "renderMain"})
-    assert tpf.get_product_values(product) == {
-        "productType": "render", "productBaseType": "render",
-        "productName": "renderMain"}
-    assert tpf.get_product_values(None) == {}
+def test_get_task_category():
+    assert tpf.get_task_category("comp") == "comp"
+    assert tpf.get_task_category(" Compositing ") == "comp"
+    assert tpf.get_task_category("Graphics") == "graphics"
+    assert tpf.get_task_category(None) == "graphics"

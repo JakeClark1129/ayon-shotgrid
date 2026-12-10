@@ -11,7 +11,8 @@ What the legacy render script reads:
     sg_publish_path   file/link field: 'local_path', else 'url'.
     code              contains '%' for image sequences (file name).
     sg_publish_first_frame / sg_publish_last_frame   used when it does.
-    sg_step_output, sg_publish_type   from the AYON product type.
+    sg_step_output, sg_publish_type   'comp' or 'graphics', from the
+                      AYON task type.
     project, version, entity, task   re-queried for slate data.
     path              file/link field ('local_path').
 
@@ -35,13 +36,16 @@ PATH_FIELDS = ("sg_path_to_frames", "sg_path_to_movie")
 PUBLISHED_PATH_FIELDS = ("path", "sg_publish_path")
 # Version field pointing at its PublishedFile.
 PRIMARY_FIELD = "sg_primary_published_file"
-# PublishedFile fields filled from the AYON product: field -> product key
-# ('productType', 'productBaseType' or 'productName'). The value is matched
-# to the field type (text, list value or linked entity by code/name).
-PRODUCT_FIELDS = {
-    "sg_step_output": "productType",
-    "sg_publish_type": "productType",
+# PublishedFile fields filled with the task category below. The value is
+# matched to the field type (text, list value or linked entity by code/name).
+TASK_CATEGORY_FIELDS = ("sg_step_output", "sg_publish_type")
+# AYON task type (lowercase) -> task category; any other task type, or no
+# task, is DEFAULT_TASK_CATEGORY.
+TASK_CATEGORY_BY_TASK_TYPE = {
+    "comp": "comp",
+    "compositing": "comp",
 }
+DEFAULT_TASK_CATEGORY = "graphics"
 # PublishedFile frame fields -> Version frame fields.
 FRAME_FIELDS = {
     "sg_publish_first_frame": "sg_first_frame",
@@ -69,23 +73,14 @@ def to_printf(path):
     return re.sub(r"#+", lambda m: f"%0{len(m.group(0))}d", path)
 
 
-def get_product_values(product_entity):
-    """{'productType': ..., 'productBaseType': ..., 'productName': ...}."""
-    if product_entity is None:
-        return {}
-    product_type = getattr(product_entity, "product_type", None)
-    return {
-        "productType": product_type,
-        "productBaseType": (
-            getattr(product_entity, "product_base_type", None)
-            or product_type
-        ),
-        "productName": getattr(product_entity, "name", None),
-    }
+def get_task_category(task_type):
+    """'comp' for Comp task types, 'graphics' for everything else."""
+    return TASK_CATEGORY_BY_TASK_TYPE.get(
+        (task_type or "").strip().lower(), DEFAULT_TASK_CATEGORY)
 
 
 def sync_published_file_for_version(
-    sg_session, sg_version_id, media_paths, product_values=None
+    sg_session, sg_version_id, media_paths, task_type=None
 ):
     """Create or update the PublishedFile mirroring a Flow Version.
 
@@ -94,8 +89,8 @@ def sync_published_file_for_version(
         sg_version_id (int): The synced Flow Version.
         media_paths (dict): The media path fields just written on the
             Version ('sg_path_to_frames', 'sg_path_to_movie', ...).
-        product_values (Optional[dict]): AYON product values, see
-            `get_product_values`, for `PRODUCT_FIELDS`.
+        task_type (Optional[str]): AYON task type of the version, for
+            `TASK_CATEGORY_FIELDS`.
 
     Returns:
         Optional[dict]: The created or updated PublishedFile, or None.
@@ -139,11 +134,11 @@ def sync_published_file_for_version(
     }
     for pf_field, version_field in FRAME_FIELDS.items():
         data[pf_field] = sg_version.get(version_field)
-    for pf_field, product_key in PRODUCT_FIELDS.items():
-        text = (product_values or {}).get(product_key)
-        if pf_field in field_types and text:
+    task_category = get_task_category(task_type)
+    for pf_field in TASK_CATEGORY_FIELDS:
+        if pf_field in field_types:
             data[pf_field] = get_sg_field_value_for_text(
-                sg_session, "PublishedFile", pf_field, text)
+                sg_session, "PublishedFile", pf_field, task_category)
     data = {
         key: value for key, value in data.items()
         if key in field_types and value is not None
