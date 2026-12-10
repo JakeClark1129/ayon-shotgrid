@@ -9,7 +9,9 @@ SCHEMA = {
     "path": "url", "sg_publish_path": "url",
     "sg_publish_first_frame": "number", "sg_publish_last_frame": "number",
     "sg_first_frame": "number", "sg_last_frame": "number",
+    "sg_step_output": "text", "sg_publish_type": "list",
 }
+PUBLISH_TYPES = ["Render", "Plate", "Comp"]
 
 
 class FakeShotgrid:
@@ -20,9 +22,17 @@ class FakeShotgrid:
         self.version_updates = []
         self.version_field_ok = True
 
-    def schema_field_read(self, entity_type):
-        return {name: {"data_type": {"value": data_type}}
-                for name, data_type in self.schema.items()}
+    def schema_field_read(self, entity_type, field_name=None):
+        schema = {
+            name: {
+                "data_type": {"value": data_type},
+                "properties": {"valid_values": {"value": PUBLISH_TYPES}},
+            }
+            for name, data_type in self.schema.items()
+        }
+        if field_name:
+            return {field_name: schema[field_name]}
+        return schema
 
     def find_one(self, entity_type, filters, fields):
         if entity_type == "Version":
@@ -146,3 +156,31 @@ def test_primary_field_failure_keeps_published_file():
     result = tpf.sync_published_file_for_version(sg, 55, PATHS)
     assert result == {"type": "PublishedFile", "id": 1}
     assert len(sg.published) == 1
+
+
+def test_product_type_fields():
+    sg = FakeShotgrid()
+    tpf.sync_published_file_for_version(
+        sg, 55, PATHS, {"productType": "render", "productName": "renderMain"})
+    data = sg.published[1]
+    assert data["sg_step_output"] == "render"
+    # List field: the valid value matching case-insensitively.
+    assert data["sg_publish_type"] == "Render"
+
+
+def test_product_type_not_a_valid_list_value_is_skipped():
+    sg = FakeShotgrid()
+    tpf.sync_published_file_for_version(
+        sg, 55, PATHS, {"productType": "workfile"})
+    data = sg.published[1]
+    assert data["sg_step_output"] == "workfile"
+    assert "sg_publish_type" not in data
+
+
+def test_get_product_values():
+    product = type("P", (), {"product_type": "render",
+                             "product_base_type": None, "name": "renderMain"})
+    assert tpf.get_product_values(product) == {
+        "productType": "render", "productBaseType": "render",
+        "productName": "renderMain"}
+    assert tpf.get_product_values(None) == {}

@@ -2804,9 +2804,15 @@ def update_movie_paths(
 
     # TERRITORY HACK: mirror the Version as a PublishedFile for legacy
     # tools. Remove with 'territory_published_files.py'.
-    from territory_published_files import sync_published_file_for_version
+    from territory_published_files import (
+        get_product_values,
+        sync_published_file_for_version,
+    )
     try:
-        sync_published_file_for_version(sg_session, sg_version_id, payload)
+        sync_published_file_for_version(
+            sg_session, sg_version_id, payload,
+            get_product_values(ay_version_entity.parent),
+        )
     except Exception:
         log.error("Unable to sync the PublishedFile of Version "
                   f"{sg_version_id}.", exc_info=True)
