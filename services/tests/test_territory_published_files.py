@@ -11,7 +11,7 @@ SCHEMA = {
     "sg_first_frame": "number", "sg_last_frame": "number",
     "sg_step_output": "text", "sg_publish_type": "list",
 }
-PUBLISH_TYPES = ["Comp", "Graphic"]
+PUBLISH_TYPES = ["Comp", "Graphics"]
 
 
 class FakeShotgrid:
@@ -167,16 +167,16 @@ def test_task_category_fields():
     assert data["sg_publish_type"] == "Comp"
 
 
-def test_other_task_types_are_graphic():
+def test_other_task_types_are_graphics():
     sg = FakeShotgrid()
     tpf.sync_published_file_for_version(sg, 55, PATHS, "ScreenGraphics")
     data = sg.published[1]
-    assert data["sg_step_output"] == "graphic"
-    assert data["sg_publish_type"] == "Graphic"
+    assert data["sg_step_output"] == "graphics"
+    assert data["sg_publish_type"] == "Graphics"
 
 
 def test_get_task_category():
     assert tpf.get_task_category("comp") == "comp"
     assert tpf.get_task_category(" Compositing ") == "comp"
-    assert tpf.get_task_category("Graphics") == "graphic"
-    assert tpf.get_task_category(None) == "graphic"
+    assert tpf.get_task_category("Graphics") == "graphics"
+    assert tpf.get_task_category(None) == "graphics"

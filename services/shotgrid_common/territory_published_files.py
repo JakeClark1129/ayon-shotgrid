@@ -11,7 +11,7 @@ What the legacy render script reads:
     sg_publish_path   file/link field: 'local_path', else 'url'.
     code              contains '%' for image sequences (file name).
     sg_publish_first_frame / sg_publish_last_frame   used when it does.
-    sg_step_output, sg_publish_type   'comp' or 'graphic', from the
+    sg_step_output, sg_publish_type   'comp' or 'graphics', from the
                       AYON task type.
     project, version, entity, task   re-queried for slate data.
     path              file/link field ('local_path').
@@ -45,7 +45,7 @@ TASK_CATEGORY_BY_TASK_TYPE = {
     "comp": "comp",
     "compositing": "comp",
 }
-DEFAULT_TASK_CATEGORY = "graphic"
+DEFAULT_TASK_CATEGORY = "graphics"
 # PublishedFile frame fields -> Version frame fields.
 FRAME_FIELDS = {
     "sg_publish_first_frame": "sg_first_frame",
@@ -74,7 +74,7 @@ def to_printf(path):
 
 
 def get_task_category(task_type):
-    """'comp' for Comp task types, 'graphic' for everything else."""
+    """'comp' for Comp task types, 'graphics' for everything else."""
     return TASK_CATEGORY_BY_TASK_TYPE.get(
         (task_type or "").strip().lower(), DEFAULT_TASK_CATEGORY)
 
