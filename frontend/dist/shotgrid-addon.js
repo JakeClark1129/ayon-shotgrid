@@ -288,11 +288,15 @@ const getShotgridUsers = async () => {
 
     /* Do some extra clean up on the users returned. */
     var sgUsersConformed = []
-    users_to_ignore = ["dummy", "root", "support"]
+    // Same ignore list as the services' user sync ('User sync' settings).
+    const userSyncSettings = (addonSettings && addonSettings.user_sync) || {};
+    const users_to_ignore = (
+      userSyncSettings.ignore_email_patterns || ["dummy", "root", "support"]
+    ).filter(item => item).map(item => item.toLowerCase());
     if (sgUsers) {
       sgUsers.forEach((sg_user) => {
         if (
-          !users_to_ignore.some(item => sg_user.attributes.email.includes(item))
+          !users_to_ignore.some(item => (sg_user.attributes.email || "").toLowerCase().includes(item))
         ) {
           sgUsersConformed.push({
             "id": sg_user.id,
