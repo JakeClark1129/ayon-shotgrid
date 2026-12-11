@@ -29,6 +29,10 @@ import ayon_api
 import shotgun_api3
 
 import validate
+from user_sync import SG_USER_SYNC_FIELDS, is_user_sync_enabled
+
+# HumanUser events sent to the processor when 'User sync' is enabled.
+SG_USER_EVENT_TYPES = ["Shotgun_HumanUser_New", "Shotgun_HumanUser_Change"]
 
 # TODO: remove hash in future since it is only used as backward compatibility
 LAST_EVENT_QUERY = """query LastShotgridEvent($eventTopic: String!) {
@@ -165,14 +169,15 @@ class ShotgridListener:
             filters (list): Filter to apply to the SG query.
         """
         filters = []
+        user_filter = self._build_user_event_filter()
 
         if not sg_projects:
-            return []
+            return [user_filter] if user_filter else []
 
         # Get supported event types first
         sg_event_types = self._get_supported_event_types()
         if not sg_event_types:
-            return []
+            return [user_filter] if user_filter else []
 
         # Split Reply events from other events
         reply_events = [et for et in sg_event_types if et.startswith("Shotgun_Reply_")]
@@ -226,7 +231,34 @@ class ShotgridListener:
                 ],
             }]
 
+        if user_filter:
+            filters = [{
+                "filter_operator": "any",
+                "filters": [
+                    {"filter_operator": "all", "filters": filters},
+                    user_filter,
+                ],
+            }]
+
         return filters
+
+    def _build_user_event_filter(self):
+        """ShotGrid user creation and relevant changes ('User sync')."""
+        if not is_user_sync_enabled(getattr(self, "settings", None)):
+            return None
+        return {
+            "filter_operator": "any",
+            "filters": [
+                ["event_type", "is", "Shotgun_HumanUser_New"],
+                {
+                    "filter_operator": "all",
+                    "filters": [
+                        ["event_type", "is", "Shotgun_HumanUser_Change"],
+                        ["attribute_name", "in", SG_USER_SYNC_FIELDS],
+                    ],
+                },
+            ],
+        }
 
     def _is_project_access_sync_enabled(self) -> bool:
         access_settings = (
@@ -423,6 +455,15 @@ class ShotgridListener:
                     ignore_event = True
                     last_event_id = event["id"]
 
+                    if event["event_type"] in SG_USER_EVENT_TYPES:
+                        # Users created or changed by our own API user are
+                        # ignored, like other entities.
+                        if self._is_api_user_event(event):
+                            self.log.info(f"Ignoring event: {event['id']}")
+                            continue
+                        self.send_user_event_to_ayon(event)
+                        continue
+
                     if (
                         event["event_type"].endswith("_Change")
                         and (
@@ -476,6 +517,31 @@ class ShotgridListener:
                 "Ignore event from the AYON<->SG service ApiUser. "
             )
             return True
+
+    def send_user_event_to_ayon(self, payload: dict[str, Any]):
+        """Send a ShotGrid user event to the processor ('sync-user')."""
+        payload_id = payload["id"]
+        user_name = (payload.get("user") or {}).get("name") or "Undefined"
+        payload["created_at"] = payload["created_at"].isoformat()
+
+        ayon_api.dispatch_event(
+            "shotgrid.event",
+            sender=socket.gethostname(),
+            event_hash=get_event_hash("shotgrid.event", payload_id),
+            username=user_name,
+            description=(
+                f"Leeched '{payload['event_type']}' event with ID "
+                f"'{payload_id}' by '{user_name}'"
+            ),
+            summary={"sg_event_id": payload_id},
+            payload={
+                "message": json.dumps(payload, indent=2),
+                "action": "sync-user",
+                "user_name": user_name,
+                "sg_payload": payload,
+            },
+        )
+        self.log.debug(f"Dispatched AYON user event with payload: {payload}")
 
     def send_shotgrid_event_to_ayon(
         self, payload: dict[str, Any], sg_projects_by_id: dict[str, Any]

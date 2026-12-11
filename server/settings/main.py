@@ -585,6 +585,40 @@ class ProjectAccessSyncModel(BaseSettingsModel):
     )
 
 
+class UserSyncModel(BaseSettingsModel):
+    """Sync ShotGrid users to AYON as they are created or changed.
+
+    The leecher listens to ShotGrid user events and the processor creates
+    the AYON user, or links an existing AYON user with the same name, like
+    the 'Sync Users' button. User names follow 'Strip email domain from
+    user logins'.
+    """
+    enabled: bool = SettingsField(
+        False,
+        title="Enabled",
+        description=(
+            "Create or link AYON users when ShotGrid users are created, "
+            "activated, or their login, name or email change."
+        ),
+    )
+    deactivate_users: bool = SettingsField(
+        False,
+        title="Deactivate AYON users",
+        description=(
+            "Deactivate the linked AYON user when its ShotGrid user is "
+            "deactivated, and reactivate it when the ShotGrid user is."
+        ),
+    )
+    ignore_email_patterns: list[str] = SettingsField(
+        default_factory=lambda: ["dummy", "root", "support"],
+        title="Ignored emails",
+        description=(
+            "ShotGrid users whose email contains any of these texts are "
+            "not synced. Also used by the 'Sync Users' button."
+        ),
+    )
+
+
 class ShotgridSettings(BaseSettingsModel):
     """ShotGrid integration settings.
 
@@ -671,6 +705,11 @@ class ShotgridSettings(BaseSettingsModel):
     project_access_sync: ProjectAccessSyncModel = SettingsField(
         default_factory=ProjectAccessSyncModel,
         title="Project access sync",
+        scope=["studio"],
+    )
+    user_sync: UserSyncModel = SettingsField(
+        default_factory=UserSyncModel,
+        title="User sync",
         scope=["studio"],
     )
     publish: ShotgridPublishPlugins = SettingsField(
